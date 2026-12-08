@@ -41,6 +41,14 @@ jobs:
       - name: Build TypeScript
         run: npm run build
 
+      - name: Pack & Verify Tarball in Clean Environment
+        run: |
+          mkdir -p release-artifacts /tmp/websec-verify
+          npm pack --pack-destination release-artifacts
+          npm install --prefix /tmp/websec-verify ./release-artifacts/*.tgz --ignore-scripts --no-audit --no-fund
+          /tmp/websec-verify/node_modules/.bin/web-sec-auditor --help >/dev/null
+          node --input-type=module -e 'import("/tmp/websec-verify/node_modules/@ritualdev-lab/web-sec-auditor/dist/index.js").then((m) => { if (!m) throw new Error("Empty export"); })'
+
       - name: Generate SLSA Build Provenance Attestation
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.0.0
         with:
@@ -71,12 +79,17 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
+      - name: Generate SHA-256 Checksums
+        run: sha256sum release-artifacts/*.tgz dist/web-sec-auditor-*.sbom.json > SHA256SUMS.txt
+
       - name: Create GitHub Release with SBOM Artifacts
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           generate_release_notes: true
           files: |
+            release-artifacts/*.tgz
             dist/web-sec-auditor-cyclonedx.sbom.json
             dist/web-sec-auditor-spdx.sbom.json
+            SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
