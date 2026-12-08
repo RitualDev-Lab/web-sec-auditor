@@ -10,7 +10,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8%2B-blue)](https://www.typescriptlang.org/)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D22.0-green.svg)](https://nodejs.org/)
 [![Biome](https://img.shields.io/badge/Code%20Style-Biome-60a5fa.svg)](https://biomejs.dev)
-[![OWASP Top 10](https://img.shields.io/badge/OWASP-Top%2010%20Compliant-red.svg)](https://owasp.org/www-project-top-ten/)
+[![OWASP Top 10](https://img.shields.io/badge/OWASP-Top%2010%20Mapping-red.svg)](https://owasp.org/www-project-top-ten/)
 [![SARIF v2.1.0](https://img.shields.io/badge/SARIF-v2.1.0%20Export-blueviolet.svg)](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html)
 [![Sponsor on Dodo Payments](https://img.shields.io/badge/Sponsor-Dodo%20Payments-8b5cf6?style=flat-square&logo=shield&logoColor=white)](https://checkout.dodopayments.com/buy/pdt_0NpjONGugY5QkrFDUaPva)
 [![MCP Protocol](https://img.shields.io/badge/MCP-Native%20Server-brightgreen.svg)](https://modelcontextprotocol.io/)
@@ -47,7 +47,7 @@ pnpm dlx @ritualdev-lab/web-sec-auditor audit https://example.com --html report.
 
 ## ⚡ Unified Multi-Vector Cybersecurity Architecture
 
-`web-sec-auditor` consolidates multi-stage vulnerability discovery, compliance auditing, automated patching, and CI/CD policy enforcement into a single zero-config binary:
+`web-sec-auditor` consolidates multi-stage vulnerability discovery, technical control mapping, unified diff patch suggestions, and CI/CD policy enforcement into one CLI and MCP server:
 
 ```mermaid
 flowchart TD
@@ -107,12 +107,12 @@ Yes. WebSecAuditor exports standardized **OASIS SARIF v2.1.0** reports compatibl
 
 ### 📄 OASIS SARIF v2.1.0 & HTML Dashboards (Phase 5)
 - 📊 **Standardized SARIF v2.1.0 Exporter**:
-  - Emits schema-compliant SARIF logs (`--sarif results.sarif`) for automatic ingestion into:
+  - Emits OASIS **SARIF v2.1.0** logs (`--sarif results.sarif`) for automatic ingestion into:
     - **GitHub Advanced Security** Code Scanning (`github/codeql-action/upload-sarif`).
     - **GitLab** SAST / Dependency Scanning tabs.
     - **VS Code & JetBrains** SARIF Viewer extensions.
 - 🎨 **Self-Contained Executive HTML Dashboard**:
-  - Generates zero-dependency interactive HTML security reports (`--html report.html`) with KPI summary cards, CVSS distribution, compliance readiness scores, and collapsible unified git diff patch previews.
+  - Generates zero-dependency interactive HTML security reports (`--html report.html`) with KPI summary cards, CVSS distribution, technical control-mapping summaries, and collapsible unified git diff patch previews.
 
 ### 🤖 Universal Model Context Protocol (MCP) Server (Phase 5)
 - Seamlessly connects AI coding assistants (**Cursor, Claude Desktop, Antigravity, Windsurf**) to your security auditor over standard stdio:
@@ -137,9 +137,9 @@ Yes. WebSecAuditor exports standardized **OASIS SARIF v2.1.0** reports compatibl
   - **Secret Fallbacks**: Replaces hardcoded strings with explicit environment validation checks.
 - Direct patching: `web-sec-auditor patch <file> --line <num> --rule <ruleId>` (supports `--dry-run`).
 
-### 📊 CVSS v3.1 Scoring & Compliance Mapping (Phase 4)
+### 📊 CVSS v3.1 Scoring & Control-Reference Mapping (Phase 4)
 - **Official FIRST CVSS v3.1 Math**: Computes Base Score (0.0 to 10.0), Exploitability, Impact, and vector strings.
-- **Compliance Mapping**:
+- **Reference Tag Mapping** *(for engineering triage only; does not establish organizational compliance certification)*:
   - **OWASP Top 10 (2021)**: `A01` to `A10`.
   - **PCI-DSS v4.0**: Requirements `6.2.4`, `6.4.3`, `8.3.1`, `4.1.2`.
   - **SOC 2 Type II**: Trust Services Criteria `CC6.1`, `CC6.6`, `CC7.1`.
@@ -358,7 +358,7 @@ jobs:
 
 ## 💖 Sponsor & Support via Dodo Payments
 
-web-sec-auditor is 100% open-source and MIT licensed. Your sponsorship directly finances our DAST/SAST vulnerability detection rules, AST taint-tracking test suites, and automated security patch verification rigs.
+web-sec-auditor is open-source under the MIT License. Your sponsorship directly finances our DAST/SAST vulnerability detection rules, AST taint-tracking test suites, and automated security patch verification rigs.
 
 <div align="center">
 
@@ -379,9 +379,22 @@ MIT © [RitualDev Lab](https://github.com/RitualDev-Lab)
 
 ---
 
+## 🛡️ Threat Boundaries, Platform Scope & Registry Parity
+
+- **Inspected Inputs & Outbound Network Boundary**: SAST, secret scanning, and git-history scans run locally with zero telemetry sent to RitualDev. **Explicit outbound calls occur when**:
+  1. Running live DAST URL probes (`audit <url>` / `audit_url` — only run against systems you are authorized to test).
+  2. Running dependency SCA checks (`https://api.osv.dev/v1/querybatch` queries package names/versions).
+- **Retention & Out-of-Scope**: Findings stay in local stdout or files you request (`--sarif`, `--html`); runtime exploits outside header/TLS/AST checks and organizational compliance certification are out of scope. See [`SECURITY.md`](SECURITY.md).
+- **Install Modes & Supported Runtimes (`Node.js >= 22.0.0`, MIT)**:
+  - One-shot CLI / MCP: `npx @ritualdev-lab/web-sec-auditor audit .`
+  - Global CLI (`web-sec-auditor`, `web-sec-mcp`): `npm install -g @ritualdev-lab/web-sec-auditor`
+  - Node.js / TS Library: `npm install @ritualdev-lab/web-sec-auditor`
+  - Runs on Linux, macOS, and Windows.
+
 ## 🛡️ Community & Governance
 - [Code of Conduct](CODE_OF_CONDUCT.md)
 - [Contributing Guidelines](CONTRIBUTING.md)
-- [Security Policy](SECURITY.md)
+- [Security Policy & Threat Boundaries](SECURITY.md)
+- [Changelog](CHANGELOG.md)
 - [Accessibility Statement](ACCESSIBILITY.md)
 - [License](LICENSE)
