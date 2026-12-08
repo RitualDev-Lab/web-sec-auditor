@@ -10,7 +10,7 @@
     "web-sec-auditor": "dist/cli.js",
     "web-sec-mcp": "bin/mcp.js"
   },
-  "files": ["dist", "bin", "README.md", "LICENSE", "LAUNCHGUIDE.md"],
+  "files": ["dist", "bin", "README.md", "LICENSE", "SECURITY.md", "CHANGELOG.md", "LAUNCHGUIDE.md"],
   "publishConfig": {
     "access": "public",
     "provenance": true
