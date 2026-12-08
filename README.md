@@ -103,7 +103,7 @@ Yes. WebSecAuditor exports standardized **OASIS SARIF v2.1.0** reports compatibl
 
 ---
 
-## 🚀 Key Capabilities
+## 🚀 Features & Key Capabilities
 
 ### 📄 OASIS SARIF v2.1.0 & HTML Dashboards (Phase 5)
 - 📊 **Standardized SARIF v2.1.0 Exporter**:
@@ -203,7 +203,15 @@ npx @ritualdev-lab/web-sec-auditor mcp
 
 ---
 
-## 🤖 Configuring MCP in AI Coding Assistants
+## ⚖️ Comparison with Legacy SAST & DAST Tools
+
+| Capability | `WebSecAuditor` (`@ritualdev-lab/web-sec-auditor`) | Legacy Regex SAST Scanners | Paid Cloud DAST Suites |
+| :--- | :---: | :---: | :---: |
+| **AST dataflow taint tracking** | ✅ Source-to-sink graph | ❌ High regex noise | ❌ Black-box only |
+| **1-click remediation patches + SARIF** | ✅ Git diff + SARIF v2.1.0 | ⚠️ Alerts only | ❌ Reports only |
+| **MCP server (`web-sec-mcp`) for AI IDEs** | ✅ Native stdio tools | ❌ None | ❌ None |
+
+## 🤖 Configuring MCP & CLI Settings in AI Coding Assistants
 
 ### Cursor (`~/.cursor/mcp.json`)
 ```json
