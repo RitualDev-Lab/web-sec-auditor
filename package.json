@@ -1,6 +1,6 @@
 {
   "name": "@ritualdev-lab/web-sec-auditor",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "mcpName": "io.github.RitualDev-Lab/web-sec-auditor",
   "description": "AI cybersecurity, DAST/SAST & OWASP vulnerability auditor for web apps, APIs & repos (SARIF/MCP).",
   "type": "module",
