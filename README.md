@@ -20,6 +20,29 @@
 
 </div>
 
+### Zero-Friction 30-Second Quickstart (No Clone Required)
+
+```bash
+npx -y @ritualdev-lab/web-sec-auditor audit . --threshold HIGH
+# Or inspect a live URL + export HTML dashboard via pnpm dlx:
+pnpm dlx @ritualdev-lab/web-sec-auditor audit https://example.com --html report.html
+```
+
+<p align="center">
+  <img src="assets/demo.gif" alt="WebSecAuditor Live Terminal Demo" width="820" />
+</p>
+
+> 7-second terminal demo (see [`assets/demo.tape`](assets/demo.tape)): runs AST taint tracking, OSV SCA, high-entropy secret hunting, and generates unified git diff patches + OASIS SARIF v2.1.0.
+
+### Hard Benchmarks: Before vs After
+
+| AppSec Workflow | Disconnected Single-Purpose Scanners | With `WebSecAuditor` | Verified Gain |
+| :--- | :---: | :---: | :---: |
+| **Pipeline Consolidation** | Separate SAST + DAST + Secret + OSV CLIs | **1 unified CLI + native MCP server** | **4 engines in a single pass** |
+| **False-Positive Noise** | Naive regex triggers false alerts | **AST source-to-sink taint dataflow graph** | **Actionable git diff auto-patches** |
+| **GitHub Code Scanning** | Custom JSON conversion scripts | **Native OASIS SARIF v2.1.0 + `--fail-on` gate** | **Direct Security tab ingestion** |
+
+
 ---
 
 ## ⚡ Unified Multi-Vector Cybersecurity Architecture
