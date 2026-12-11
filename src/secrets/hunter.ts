@@ -51,6 +51,30 @@ const BINARY_EXTENSIONS = new Set([
   ".lock",
 ]);
 
+const EXAMPLE_CONTEXT_PATTERN =
+  /(?:example|placeholder|dummy|fake|sample|demo|redacted|canary|benchmark|synthetic|your[_ -]?(?:api[_ -]?key|token|secret)|xxx+|AKIA[0-9A-Z]*EXAMPLE)/i;
+
+function isLikelyExampleContext(line: string, secret: string, filePath: string): boolean {
+  const localPath = filePath.replace(/\\/g, "/").toLowerCase();
+  if (/(?:^|\/)(?:docs?|guides?|examples?|samples?|assets?|benchmarks?)(?:\/|$)/.test(localPath)) return true;
+  if (/(?:^|\/)guide\.md$/i.test(localPath)) return true;
+  const secretIndex = Math.max(0, line.indexOf(secret));
+  const context = line.slice(Math.max(0, secretIndex - 140), secretIndex + secret.length + 80);
+  const containsMask = /\*{4,}/.test(secret) || /\*{4,}/.test(context);
+  const containsSyntheticMarker =
+    /1234|abcd|token|canary|synthetic|redact|demo|example|placeholder|raw\s*:/i.test(context);
+  // A usable credential cannot contain a four-plus asterisk mask. This
+  // precision rule catches already-redacted examples without relying on
+  // nearby prose, while leaving unmasked typed secrets fully reportable.
+  const secretIsMasked = /\*{4,}/.test(secret);
+  return (
+    secretIsMasked ||
+    EXAMPLE_CONTEXT_PATTERN.test(secret) ||
+    EXAMPLE_CONTEXT_PATTERN.test(context) ||
+    (containsMask && containsSyntheticMarker)
+  );
+}
+
 const SEVERITY_ORDER: Record<FindingSeverity, number> = {
   CRITICAL: 5,
   HIGH: 4,
@@ -116,8 +140,20 @@ export class SecretHunter {
           const targetSecret = match[1] || fullMatch;
           const entropy = calculateShannonEntropy(targetSecret);
 
+          const advanceRegex = () => {
+            if (!regex.global) return null;
+            if (regex.lastIndex === match!.index) regex.lastIndex++;
+            return regex.exec(lineText);
+          };
+
           const minEnt = options?.minEntropy ?? pattern.minEntropy;
           const passesEntropy = minEnt === undefined || entropy >= minEnt;
+          const isExample = isLikelyExampleContext(lineText, fullMatch, filePath) || isLikelyExampleContext(lineText, targetSecret, filePath);
+
+          if (options?.ignoreTestFiles && (isTest || isExample)) {
+            match = advanceRegex();
+            continue;
+          }
 
           if (passesEntropy) {
             const masked = pattern.mask(fullMatch);
@@ -134,16 +170,18 @@ export class SecretHunter {
               maskedSecret: masked,
               entropy,
               snippet: safeSnippet,
-              remediation:
-                "Revoke and rotate this exposed credential immediately. Store secrets in environment variables or an enterprise secrets manager (e.g. AWS Secrets Manager, GCP Secret Manager, Vault).",
+              remediation: isTest
+                ? "This match is in a test/fixture file and is reported for audit visibility only. Confirm it is synthetic; if it could be a real credential, revoke and rotate it immediately. Use --ignore-test-files to suppress test fixtures entirely."
+                : isExample
+                  ? "This match appears to be an example, placeholder, demo, or documentation fixture. Confirm it is intentionally synthetic and cannot authenticate anywhere; if there is any doubt, revoke and rotate it immediately."
+                  : "Revoke and rotate this exposed credential immediately. Store secrets in environment variables or an enterprise secrets manager (e.g. AWS Secrets Manager, GCP Secret Manager, Vault).",
               rawSecret: targetSecret,
-              isTestFile: isTest,
-              confidence: isTest ? "LOW" : "HIGH",
+              isTestFile: isTest || isExample,
+              confidence: isTest || isExample ? "LOW" : "HIGH",
             });
           }
 
-          if (!regex.global) break;
-          match = regex.exec(lineText);
+          match = advanceRegex();
         }
       }
     }

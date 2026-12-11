@@ -309,6 +309,12 @@ SUMMARY:
 
 function renderSecretsTextReport(report: SecretScanReport): string {
   const lines: string[] = [];
+  const testFileFindings = report.findings.filter((f) => f.isTestFile);
+  const productionFindings = report.findings.filter((f) => !f.isTestFile);
+  const productionCritical = productionFindings.filter((f) => f.severity === "CRITICAL").length;
+  const productionHigh = productionFindings.filter((f) => f.severity === "HIGH").length;
+  const productionMedium = productionFindings.filter((f) => f.severity === "MEDIUM").length;
+  const productionLow = productionFindings.filter((f) => f.severity === "LOW").length;
 
   lines.push(`
 🛡️  WebSecAuditor - High-Entropy Secret Hunter Report
@@ -318,12 +324,16 @@ ${report.commitsScanned ? `Commits Scanned: ${report.commitsScanned}` : `Files S
 Scan Duration:   ${report.durationMs}ms
 Scan Timestamp:  ${report.scanTimestamp}
 
-SUMMARY:
-  ⛔ Critical: ${report.summary.critical}
-  🔴 High:     ${report.summary.high}
-  🟠 Medium:   ${report.summary.medium}
-  🟡 Low:      ${report.summary.low}
-─────────────────────────────────────────────────────────────
+SUMMARY (production files):
+  ⛔ Critical: ${productionCritical}
+  🔴 High:     ${productionHigh}
+  🟠 Medium:   ${productionMedium}
+  🟡 Low:      ${productionLow}
+`);
+  if (testFileFindings.length > 0) {
+    lines.push(`🧪 Test/fixture observations: ${testFileFindings.length} (listed separately below; use --ignore-test-files to suppress)`);
+  }
+  lines.push(`─────────────────────────────────────────────────────────────
 `);
 
   if (report.findings.length === 0) {
@@ -331,9 +341,9 @@ SUMMARY:
     return lines.join("\n");
   }
 
-  lines.push(`🚨 Found ${report.findings.length} Exposed Secret(s):\n`);
+  lines.push(`🚨 Found ${productionFindings.length} Exposed Secret(s) in production files:\n`);
 
-  report.findings.forEach((f, idx) => {
+  productionFindings.forEach((f, idx) => {
     const sevBadge = f.severity === "CRITICAL" ? "⛔ CRITICAL" : "🔴 HIGH";
     lines.push(`  ${idx + 1}. [${sevBadge}] ${f.title} (${f.patternId})`);
     lines.push(`     Location:    ${f.file}:${f.line}:${f.column}`);
@@ -346,6 +356,17 @@ SUMMARY:
     lines.push(`     Snippet:     ${f.snippet}`);
     lines.push(`     Remediation: 💡 ${f.remediation}\n`);
   });
+
+  if (testFileFindings.length > 0) {
+    lines.push(`🧪 Test/fixture observations (not counted as production exposures):\n`);
+    testFileFindings.forEach((f, idx) => {
+      lines.push(`  T${idx + 1}. [TEST FIXTURE] ${f.title} (${f.patternId})`);
+      lines.push(`     Location:    ${f.file}:${f.line}:${f.column}`);
+      lines.push(`     Redacted:    ${f.maskedSecret} (Entropy: ${f.entropy})`);
+      lines.push(`     Snippet:     ${f.snippet}`);
+      lines.push(`     Remediation: ${f.remediation}\n`);
+    });
+  }
 
   return lines.join("\n");
 }
@@ -656,6 +677,7 @@ async function main() {
 
       const scanGitHistory = args.includes("--git-history");
       const verifySecrets = args.includes("--verify-secrets");
+      const ignoreTestFiles = args.includes("--ignore-test-files");
 
       if (verifySecrets) {
         console.log(
@@ -666,8 +688,8 @@ async function main() {
       const hunter = new SecretHunter();
       try {
         const report = scanGitHistory
-          ? await hunter.scanGitHistory(targetPath, { minEntropy, verifySecrets })
-          : await hunter.scanPath(targetPath, { minEntropy, verifySecrets });
+          ? await hunter.scanGitHistory(targetPath, { minEntropy, verifySecrets, ignoreTestFiles })
+          : await hunter.scanPath(targetPath, { minEntropy, verifySecrets, ignoreTestFiles });
 
         if (format === "json") {
           console.log(JSON.stringify(report, null, 2));
@@ -681,7 +703,7 @@ async function main() {
           console.log(`📄 SARIF report saved to '${sarifPath}'`);
         }
 
-        checkFailOn(report.findings, failOnLevel);
+        checkFailOn(report.findings, failOnLevel, { ignoreTestFiles });
       } catch (err) {
         console.error(`❌ Secret hunt failed for '${targetPath}': ${(err as Error).message}`);
         process.exit(1);
