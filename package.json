@@ -10,18 +10,13 @@
     "web-sec-auditor": "dist/cli.js",
     "web-sec-mcp": "bin/mcp.js"
   },
-  "files": [
-    "dist",
-    "bin",
-    "README.md",
-    "LICENSE",
-    "SECURITY.md",
-    "CHANGELOG.md",
-    "LAUNCHGUIDE.md"
-  ],
+  "files": ["dist", "bin", "README.md", "LICENSE", "SECURITY.md", "CHANGELOG.md", "LAUNCHGUIDE.md"],
   "publishConfig": {
     "access": "public",
     "provenance": true
+  },
+  "engines": {
+    "node": ">=20.0.0"
   },
   "scripts": {
     "build": "tsc",
@@ -32,6 +27,7 @@
     "lint": "biome check .",
     "format": "biome format --write .",
     "check": "biome check .",
+    "verify:pack": "npm run build && npm test && npm pack --dry-run",
     "audit:client": "tsx scripts/run-client-audit.ts"
   },
   "keywords": [
