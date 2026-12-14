@@ -1,4 +1,5 @@
 import * as http from "node:http";
+import { getPackageVersion } from "../version.js";
 import { GitHubClient } from "./client.js";
 import { verifyWebhookSignature } from "./crypto.js";
 import { parseUnifiedDiff } from "./diff.js";
@@ -90,7 +91,7 @@ export class BotServer {
         JSON.stringify({
           status: "ok",
           service: "web-sec-auditor-bot",
-          version: "1.0.0",
+          version: getPackageVersion(),
         }),
       );
       return;

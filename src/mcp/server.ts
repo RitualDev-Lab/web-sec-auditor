@@ -9,11 +9,12 @@ import { SastScanner } from "../sast/index.js";
 import { ScaScanner } from "../sca/index.js";
 import { SecretHunter } from "../secrets/index.js";
 import type { FindingSeverity } from "../types/index.js";
+import { getPackageVersion } from "../version.js";
 
 export function createMcpServer(): McpServer {
   const server = new McpServer({
     name: "web-sec-auditor",
-    version: "1.0.0",
+    version: getPackageVersion(),
   });
 
   // 1. Tool: audit_url (DAST)

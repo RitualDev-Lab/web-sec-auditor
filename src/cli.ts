@@ -9,6 +9,7 @@ import {
   PrPatcher,
 } from "./bot/index.js";
 import { DastScanner } from "./dast/index.js";
+import { runOfflineDemo } from "./demo.js";
 import { startMcpServer } from "./mcp/index.js";
 import { PatchEngine } from "./patch/index.js";
 import { generateHtmlReport, generateSarifReport } from "./reporting/index.js";
@@ -25,7 +26,9 @@ import type {
   SupportedLanguage,
 } from "./types/index.js";
 
-const VERSION = "1.1.0";
+import { getPackageVersion } from "./version.js";
+
+const VERSION = getPackageVersion();
 
 const HELP_TEXT = `
   🛡️  WebSecAuditor - Enterprise AI Web Cybersecurity Auditor v${VERSION}
@@ -37,6 +40,7 @@ const HELP_TEXT = `
     web-sec-auditor [command] [options]
 
   COMMANDS:
+    demo [--markdown|--json] Run zero-config offline audit on a sample web app fixture
     audit [target]        Run unified multi-vector audit (DAST if URL, or SAST+Secrets+SCA)
     scan-url <url>        Audit a live web application or API endpoint (DAST & Headers)
     scan-code <path>      Audit local source code or repository (SAST & OWASP Top 10)
@@ -56,6 +60,7 @@ const HELP_TEXT = `
     --verify-secrets            Perform read-only live verification against official provider APIs (OpenAI, Anthropic, HuggingFace, Gemini)
     --allow-private             Allow auditing localhost or private RFC 1918 IPs (default: blocked for SSRF protection)
     --quiet, -q                 Suppress promotional headers and non-essential telemetry output
+    --markdown                  Output shareable Markdown summary (demo)
     --format <text|json>        Output format (default: text)
     --sarif <file.sarif>        Export standardized OASIS SARIF v2.1.0 log
     --html <file.html>          Export self-contained interactive HTML executive dashboard
@@ -331,7 +336,9 @@ SUMMARY (production files):
   🟡 Low:      ${productionLow}
 `);
   if (testFileFindings.length > 0) {
-    lines.push(`🧪 Test/fixture observations: ${testFileFindings.length} (listed separately below; use --ignore-test-files to suppress)`);
+    lines.push(
+      `🧪 Test/fixture observations: ${testFileFindings.length} (listed separately below; use --ignore-test-files to suppress)`,
+    );
   }
   lines.push(`─────────────────────────────────────────────────────────────
 `);
@@ -464,6 +471,58 @@ async function main() {
   const failOnLevel = failOnIdx !== -1 ? args[failOnIdx + 1] : undefined;
 
   switch (command) {
+    case "demo": {
+      const formatIdx = args.indexOf("--format");
+      const fmtArg =
+        formatIdx !== -1 && args[formatIdx + 1] ? args[formatIdx + 1].toLowerCase() : "";
+      const isJson = args.includes("--json") || fmtArg === "json";
+      const isMarkdown = args.includes("--markdown") || fmtArg === "markdown";
+
+      const report = await runOfflineDemo();
+      if (isJson) {
+        console.log(
+          JSON.stringify(
+            {
+              version: report.version,
+              mode: report.mode,
+              score: report.score,
+              grade: report.grade,
+              durationMs: report.durationMs,
+              summary: report.summary,
+              findings: report.findings,
+              nextSteps: [
+                "npx -y @ritualdev-lab/web-sec-auditor audit .",
+                "npx -y @ritualdev-lab/web-sec-auditor scan-url https://your-app.com",
+              ],
+            },
+            null,
+            2,
+          ),
+        );
+      } else if (isMarkdown) {
+        console.log(report.markdown);
+      } else {
+        console.log(
+          `\n🛡️  WebSecAuditor v${report.version} — Offline Sample Web App Audit (No URL Required)`,
+        );
+        console.log("──────────────────────────────────────────────────────────────────────");
+        console.log(
+          `Security Grade: ${report.grade} (${report.score}/100) | Findings: ${report.findings.length} | Duration: ${report.durationMs}ms\n`,
+        );
+        for (const f of report.findings) {
+          console.log(`  🚨 [${f.severity}] (${f.source}) ${f.title} (${f.id}) at ${f.location}`);
+          console.log(`     Fix: ${f.remediation}`);
+        }
+        console.log("\n──────────────────────────────────────────────────────────────────────");
+        console.log("Shareable Markdown: npx -y @ritualdev-lab/web-sec-auditor demo --markdown");
+        console.log("Next Step:          npx -y @ritualdev-lab/web-sec-auditor audit .");
+        console.log(
+          "Or scan live URL:   npx -y @ritualdev-lab/web-sec-auditor scan-url https://your-app.com\n",
+        );
+      }
+      break;
+    }
+
     case "audit": {
       const target = args[1] || ".";
       const isUrl = target.startsWith("http://") || target.startsWith("https://");
