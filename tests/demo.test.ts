@@ -18,26 +18,31 @@ test("runOfflineDemo audits synthetic web fixture offline with grade, score, and
 });
 
 test("CLI demo subcommand supports text, --markdown, and --json without network", () => {
-  const pkg = JSON.parse(
-    fs.readFileSync(path.resolve(import.meta.dirname, "..", "package.json"), "utf8"),
-  ) as { version: string };
+  const rootDir = path.resolve(import.meta.dirname, "..");
+  const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, "package.json"), "utf8")) as {
+    version: string;
+  };
+  const distCli = path.join(rootDir, "dist", "cli.js");
+  const cliEntry = fs.existsSync(distCli)
+    ? [distCli]
+    : ["--import", "tsx", path.join(rootDir, "src", "cli.ts")];
 
-  const textOut = execFileSync(process.execPath, ["dist/cli.js", "demo"], {
-    cwd: path.resolve(import.meta.dirname, ".."),
+  const textOut = execFileSync(process.execPath, [...cliEntry, "demo"], {
+    cwd: rootDir,
     encoding: "utf8",
   });
   assert.ok(textOut.includes(`v${pkg.version}`));
   assert.ok(textOut.includes("Security Grade:"));
   assert.ok(textOut.includes("npx -y @ritualdev-lab/web-sec-auditor audit ."));
 
-  const mdOut = execFileSync(process.execPath, ["dist/cli.js", "demo", "--markdown"], {
-    cwd: path.resolve(import.meta.dirname, ".."),
+  const mdOut = execFileSync(process.execPath, [...cliEntry, "demo", "--markdown"], {
+    cwd: rootDir,
     encoding: "utf8",
   });
   assert.ok(mdOut.includes("WebSecAuditor Security Audit Summary"));
 
-  const jsonOut = execFileSync(process.execPath, ["dist/cli.js", "demo", "--json"], {
-    cwd: path.resolve(import.meta.dirname, ".."),
+  const jsonOut = execFileSync(process.execPath, [...cliEntry, "demo", "--json"], {
+    cwd: rootDir,
     encoding: "utf8",
   });
   const parsed = JSON.parse(jsonOut) as { version: string; mode: string; findings: unknown[] };
