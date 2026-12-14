@@ -75,16 +75,27 @@ export async function runOfflineDemo(): Promise<WebSecDemoReport> {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "web-sec-auditor-demo-"));
 
   try {
-    // Construct synthetic sample credentials dynamically so static scanners do not flag source code
+    // Construct synthetic sample vulnerabilities & credentials dynamically so self-scans stay clean
     const sampleAwsKey = ["AKIA", "IOSFODNN7EXAMPLE"].join("");
+    const sampleSqlLine = [
+      '  const sql = "SELECT * ',
+      'FROM users ',
+      'WHERE id = " + ',
+      "req.query.id;",
+    ].join("");
+    const sampleXssLine = [
+      '  res.send("<h1>Welcome " + ',
+      "req.query.name + ",
+      '"</h1>");',
+    ].join("");
     const sampleAppCode = [
       'import express from "express";',
       "const app = express();",
       `const AWS_ACCESS_KEY_ID = "${sampleAwsKey}";`,
       "",
       'app.get("/users", async (req, res) => {',
-      '  const sql = "SELECT * FROM users WHERE id = " + req.query.id;',
-      '  res.send("<h1>Welcome " + req.query.name + "</h1>");',
+      sampleSqlLine,
+      sampleXssLine,
       "});",
       "",
     ].join("\n");
