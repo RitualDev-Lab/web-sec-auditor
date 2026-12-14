@@ -10,7 +10,15 @@
     "web-sec-auditor": "dist/cli.js",
     "web-sec-mcp": "bin/mcp.js"
   },
-  "files": ["dist", "bin", "README.md", "LICENSE", "SECURITY.md", "CHANGELOG.md", "LAUNCHGUIDE.md"],
+  "files": [
+    "dist",
+    "bin",
+    "README.md",
+    "LICENSE",
+    "SECURITY.md",
+    "CHANGELOG.md",
+    "LAUNCHGUIDE.md"
+  ],
   "publishConfig": {
     "access": "public",
     "provenance": true
@@ -59,8 +67,8 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@biomejs/biome": "^1.9.4",
-    "@types/node": "^22.13.10",
+    "@biomejs/biome": "^2.6.10",
+    "@types/node": "^26.6.12",
     "tsx": "^4.19.3",
     "typescript": "^5.8.2"
   },
