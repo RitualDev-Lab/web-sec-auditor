@@ -1,6 +1,6 @@
 {
   "name": "@ritualdev-lab/web-sec-auditor",
-  "version": "1.1.3",
+  "version": "1.1.4",
   "mcpName": "io.github.RitualDev-Lab/web-sec-auditor",
   "description": "AI cybersecurity, DAST/SAST & OWASP vulnerability auditor for web apps, APIs & repos (SARIF/MCP).",
   "type": "module",
@@ -10,7 +10,15 @@
     "web-sec-auditor": "dist/cli.js",
     "web-sec-mcp": "bin/mcp.js"
   },
-  "files": ["dist", "bin", "README.md", "LICENSE", "SECURITY.md", "CHANGELOG.md", "LAUNCHGUIDE.md"],
+  "files": [
+    "dist",
+    "bin",
+    "README.md",
+    "LICENSE",
+    "SECURITY.md",
+    "CHANGELOG.md",
+    "LAUNCHGUIDE.md"
+  ],
   "publishConfig": {
     "access": "public",
     "provenance": true
@@ -60,6 +68,7 @@
   "packageManager": "pnpm@9.15.4",
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
+    "@ritualdev-lab/poly": "^0.8.0",
     "zod": "4.6.7"
   },
   "devDependencies": {

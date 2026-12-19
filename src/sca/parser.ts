@@ -1,5 +1,6 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import { scanWorkspace } from "@ritualdev-lab/poly/sdk";
 import type { PackageDependency } from "../types/index.js";
 
 /**
@@ -85,7 +86,7 @@ export async function parseRequirementsTxt(manifestPath: string): Promise<Packag
 
     // Match package name and version operator
     const match = withoutMarker.match(
-      /^([a-zA-Z0-9_\-\.]+)\s*(?:==|>=|<=|~=|!=|=)?\s*([0-9a-zA-Z\.\-]+)?/,
+      /^([a-zA-Z0-9_\-.]+)\s*(?:==|>=|<=|~=|!=|=)?\s*([0-9a-zA-Z.-]+)?/,
     );
     if (match) {
       const name = match[1];
@@ -249,7 +250,26 @@ export async function detectAndParseManifest(
     }
   }
 
+  // Fallback to @ritualdev-lab/poly for Cargo, pyproject.toml, uv.lock, yarn.lock, Composer, RubyGems, NuGet, Go, etc.
+  const polyScan = await scanWorkspace(resolved);
+  if (polyScan.members.length > 0) {
+    const primary = polyScan.members[0];
+    const deps: PackageDependency[] = polyScan.members.flatMap((m) =>
+      m.dependencies.map((d) => ({
+        name: d.name,
+        version: normalizeVersion(d.version),
+        isDev: false,
+        ecosystem: String(d.ecosystem),
+      })),
+    );
+    return {
+      manifestPath: path.join(resolved, primary.path, primary.manifest),
+      ecosystem: String(primary.ecosystem),
+      dependencies: deps,
+    };
+  }
+
   throw new Error(
-    `No supported dependency manifest found in ${resolved} (expected package.json, requirements.txt, poetry.lock, or go.sum)`,
+    `No supported dependency manifest found in ${resolved} (expected package.json, requirements.txt, poetry.lock, go.sum, Cargo.toml, pyproject.toml, or polyglot workspace)`,
   );
 }

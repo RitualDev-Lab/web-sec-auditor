@@ -16,6 +16,9 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(zod@4.6.7)
+      '@ritualdev-lab/poly':
+        specifier: ^0.8.0
+        version: 0.8.0
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -271,6 +274,11 @@ packages:
     peerDependenciesMeta:
       '@cfworker/json-schema':
         optional: true
+
+  '@ritualdev-lab/poly@0.8.0':
+    resolution: {integrity: sha512-6QGhwP2+q3Iv06vB2FjGMZceRl9sJEEwPieKYTLcLbXpbfEj9ZNatzgBrDn35h347wqfAbLouWjR8B0BBBoFew==}
+    engines: {node: '>=20.0.0'}
+    hasBin: true
 
   '@types/node@26.6.12':
     resolution: {integrity: sha512-h66s0eBOU3ft10iH445vz5xkINr7pxStqYUwrKDsTPlSFX8cpr95NvPL7//EXRZSWHAS5lhQMp+sRWO5a3teXg==}
@@ -800,6 +808,8 @@ snapshots:
       zod-to-json-schema: 3.25.2(zod@4.6.7)
     transitivePeerDependencies:
       - supports-color
+
+  '@ritualdev-lab/poly@0.8.0': {}
 
   '@types/node@26.6.12':
     dependencies:

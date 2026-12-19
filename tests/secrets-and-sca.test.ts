@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  ScaScanner,
-  SecretHunter,
   calculateShannonEntropy,
   extractPatchedVersion,
   maskSecret,
   normalizeVersion,
   parseCvssSeverity,
   parsePackageJson,
+  ScaScanner,
+  SecretHunter,
 } from "../src/index.js";
 
 test("Secrets - calculateShannonEntropy correctly quantifies randomness", () => {
@@ -209,4 +209,24 @@ test("SCA - ScaScanner scans dependencies and returns structured advisory report
   assert.equal(report.findings[0].severity, "CRITICAL");
   assert.equal(report.findings[0].patchedVersion, "4.17.21");
   assert.ok(report.findings[0].remediation.includes("Upgrade"));
+});
+
+test("SCA - detectAndParseManifest falls back to @ritualdev-lab/poly for Cargo & polyglot workspaces", async () => {
+  const fsSync = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { detectAndParseManifest } = await import("../src/sca/parser.js");
+
+  const tmpDir = fsSync.mkdtempSync(path.join(os.tmpdir(), "wsa-poly-sca-"));
+  try {
+    fsSync.writeFileSync(
+      path.join(tmpDir, "Cargo.toml"),
+      `[package]\nname = "demo"\nversion = "0.1.0"\n\n[dependencies]\ntokio = { version = "1.38", features = ["full"] }\n`,
+    );
+    const detected = await detectAndParseManifest(tmpDir);
+    assert.equal(detected.ecosystem, "cargo");
+    assert.ok(detected.dependencies.some((d) => d.name === "tokio" && d.version === "1.38"));
+  } finally {
+    fsSync.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });
