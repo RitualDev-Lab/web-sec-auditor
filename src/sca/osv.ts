@@ -1,3 +1,4 @@
+import { OsvClient } from "@ritualdev-lab/poly/osv";
 import type { FindingSeverity, PackageDependency, ScaFinding } from "../types/index.js";
 
 interface OsvEvent {
@@ -98,8 +99,20 @@ export function extractPatchedVersion(vuln: OsvVulnerability): string | undefine
   return undefined;
 }
 
+function mapPolyEcosystem(eco: string): string {
+  const lower = eco.toLowerCase();
+  if (lower === "pypi") return "pypi";
+  if (lower === "crates.io" || lower === "cargo") return "cargo";
+  if (lower === "go" || lower === "golang") return "go";
+  if (lower === "rubygems" || lower === "gem") return "gem";
+  if (lower === "packagist" || lower === "composer") return "composer";
+  return lower;
+}
+
 /**
- * Queries the Open Source Vulnerability (OSV) API in batch mode for npm package dependencies.
+ * Queries the Open Source Vulnerability (OSV) API in batch mode across ecosystems.
+ * Uses `@ritualdev-lab/poly/osv` (`OsvClient`) with full `/v1/vulns/{id}` hydration and
+ * semver fix resolution unless a custom `fetch` test seam is injected.
  */
 export async function queryOsvBatch(
   dependencies: PackageDependency[],
@@ -107,7 +120,33 @@ export async function queryOsvBatch(
 ): Promise<ScaFinding[]> {
   if (dependencies.length === 0) return [];
 
-  const fetchFn = options?.customFetch || fetch;
+  if (!options?.customFetch) {
+    const client = new OsvClient();
+    const polyFindings = await client.queryPackages(
+      dependencies.map((dep) => ({
+        name: dep.name,
+        ecosystem: mapPolyEcosystem(dep.ecosystem || options?.ecosystem || "npm"),
+        version: dep.version,
+        memberPath: ".",
+      })),
+    );
+    return polyFindings.map((f) => ({
+      id: f.id,
+      packageName: f.packageName,
+      currentVersion: f.installedVersion,
+      patchedVersion: f.fixedVersion,
+      severity: f.severity,
+      cvssScore: f.cvssScore,
+      title: f.summary,
+      description: f.details?.slice(0, 300) || f.summary || "No description provided.",
+      advisoryUrl: f.referenceUrl || `https://osv.dev/vulnerability/${f.id}`,
+      remediation: f.fixedVersion
+        ? `Upgrade ${f.packageName} to version >= ${f.fixedVersion}`
+        : `Review security advisory and replace or patch ${f.packageName}`,
+    }));
+  }
+
+  const fetchFn = options.customFetch;
   const timeoutMs = options?.timeoutMs ?? 10000;
 
   const queries = dependencies.map((dep) => ({
