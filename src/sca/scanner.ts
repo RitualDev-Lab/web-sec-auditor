@@ -1,5 +1,6 @@
 import * as path from "node:path";
-import type { FindingSeverity, ScaFinding, ScaScanOptions, ScaScanReport } from "../types/index.js";
+import type { FindingSeverity, ScaScanOptions, ScaScanReport } from "../types/index.js";
+import { getWorkspaceRoot, resolveWorkspacePath } from "../utils/workspace-path.js";
 import { queryOsvBatch } from "./osv.js";
 import { detectAndParseManifest } from "./parser.js";
 
@@ -27,10 +28,13 @@ export class ScaScanner {
     options?: ScaScanOptions,
   ): Promise<ScaScanReport> {
     const startTime = Date.now();
-    const resolvedPath = path.resolve(manifestPath);
+    const resolvedPath = options?.workspaceRoot
+      ? await resolveWorkspacePath(manifestPath, options.workspaceRoot)
+      : path.resolve(manifestPath);
 
     const parsed = await detectAndParseManifest(resolvedPath, {
       includeDev: options?.includeDev,
+      workspaceRoot: options?.workspaceRoot ? getWorkspaceRoot(options.workspaceRoot) : undefined,
     });
 
     const ecosystem = options?.ecosystem || parsed.ecosystem;

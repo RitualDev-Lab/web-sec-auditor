@@ -2,6 +2,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { scanWorkspace } from "@ritualdev-lab/poly/sdk";
 import type { PackageDependency } from "../types/index.js";
+import { WorkspacePathError, isPathWithinRoot } from "../utils/workspace-path.js";
 
 /**
  * Normalizes semver prefixes (^, ~, >=, =, >, <, v) to a clean baseline version string for advisory lookup.
@@ -198,37 +199,51 @@ export interface DetectedManifest {
  */
 export async function detectAndParseManifest(
   targetPath: string,
-  options?: { includeDev?: boolean },
+  options?: { includeDev?: boolean; workspaceRoot?: string },
 ): Promise<DetectedManifest> {
   const resolved = path.resolve(targetPath);
   let stat: import("node:fs").Stats | null = null;
+  let realTarget: string;
   try {
-    stat = await fs.stat(resolved);
+    realTarget = await fs.realpath(resolved);
+    stat = await fs.stat(realTarget);
   } catch {
     throw new Error(`Manifest target path does not exist: ${resolved}`);
   }
 
+  const allowedRoot = options?.workspaceRoot
+    ? await fs.realpath(path.resolve(options.workspaceRoot))
+    : stat.isDirectory()
+      ? realTarget
+      : path.dirname(realTarget);
+
+  if (!isPathWithinRoot(allowedRoot, realTarget)) {
+    throw new WorkspacePathError(
+      `Path traversal restriction: '${targetPath}' resolves outside the allowed workspace root.`,
+    );
+  }
+
   if (stat.isFile()) {
-    const filename = path.basename(resolved).toLowerCase();
+    const filename = path.basename(realTarget).toLowerCase();
     if (filename === "package.json") {
-      const deps = await parsePackageJson(resolved, options);
-      return { manifestPath: resolved, ecosystem: "npm", dependencies: deps };
+      const deps = await parsePackageJson(realTarget, options);
+      return { manifestPath: realTarget, ecosystem: "npm", dependencies: deps };
     }
     if (filename === "requirements.txt") {
-      const deps = await parseRequirementsTxt(resolved);
-      return { manifestPath: resolved, ecosystem: "PyPI", dependencies: deps };
+      const deps = await parseRequirementsTxt(realTarget);
+      return { manifestPath: realTarget, ecosystem: "PyPI", dependencies: deps };
     }
     if (filename === "poetry.lock") {
-      const deps = await parsePoetryLock(resolved, options);
-      return { manifestPath: resolved, ecosystem: "PyPI", dependencies: deps };
+      const deps = await parsePoetryLock(realTarget, options);
+      return { manifestPath: realTarget, ecosystem: "PyPI", dependencies: deps };
     }
     if (filename === "go.sum") {
-      const deps = await parseGoSum(resolved);
-      return { manifestPath: resolved, ecosystem: "Go", dependencies: deps };
+      const deps = await parseGoSum(realTarget);
+      return { manifestPath: realTarget, ecosystem: "Go", dependencies: deps };
     }
     // Default fallback to package.json parser
-    const deps = await parsePackageJson(resolved, options);
-    return { manifestPath: resolved, ecosystem: "npm", dependencies: deps };
+    const deps = await parsePackageJson(realTarget, options);
+    return { manifestPath: realTarget, ecosystem: "npm", dependencies: deps };
   }
 
   // Target is a directory: probe known lockfiles in priority
@@ -240,20 +255,41 @@ export async function detectAndParseManifest(
   ];
 
   for (const c of candidates) {
-    const candidatePath = path.join(resolved, c.file);
+    const candidatePath = path.join(realTarget, c.file);
     try {
-      await fs.access(candidatePath);
-      const deps = await c.parser(candidatePath);
-      return { manifestPath: candidatePath, ecosystem: c.ecosystem, dependencies: deps };
-    } catch {
+      const realCandidate = await fs.realpath(candidatePath);
+      if (!isPathWithinRoot(allowedRoot, realCandidate)) {
+        throw new WorkspacePathError(
+          `Path traversal restriction: manifest '${c.file}' resolves via symlink outside the allowed workspace root.`,
+        );
+      }
+      const deps = await c.parser(realCandidate);
+      return { manifestPath: realCandidate, ecosystem: c.ecosystem, dependencies: deps };
+    } catch (err) {
+      if (err instanceof WorkspacePathError) {
+        throw err;
+      }
       // Continue to next candidate
     }
   }
 
   // Fallback to @ritualdev-lab/poly for Cargo, pyproject.toml, uv.lock, yarn.lock, Composer, RubyGems, NuGet, Go, etc.
-  const polyScan = await scanWorkspace(resolved);
+  const polyScan = await scanWorkspace(realTarget);
   if (polyScan.members.length > 0) {
     const primary = polyScan.members[0];
+    const discoveredManifest = path.join(realTarget, primary.path, primary.manifest);
+    try {
+      const realDiscovered = await fs.realpath(discoveredManifest);
+      if (!isPathWithinRoot(allowedRoot, realDiscovered)) {
+        throw new WorkspacePathError(
+          `Path traversal restriction: manifest '${discoveredManifest}' resolves outside the allowed workspace root.`,
+        );
+      }
+    } catch (err) {
+      if (err instanceof WorkspacePathError) {
+        throw err;
+      }
+    }
     const deps: PackageDependency[] = polyScan.members.flatMap((m) =>
       m.dependencies.map((d) => ({
         name: d.name,
@@ -263,13 +299,13 @@ export async function detectAndParseManifest(
       })),
     );
     return {
-      manifestPath: path.join(resolved, primary.path, primary.manifest),
+      manifestPath: discoveredManifest,
       ecosystem: String(primary.ecosystem),
       dependencies: deps,
     };
   }
 
   throw new Error(
-    `No supported dependency manifest found in ${resolved} (expected package.json, requirements.txt, poetry.lock, go.sum, Cargo.toml, pyproject.toml, or polyglot workspace)`,
+    `No supported dependency manifest found in ${realTarget} (expected package.json, requirements.txt, poetry.lock, go.sum, Cargo.toml, pyproject.toml, or polyglot workspace)`,
   );
 }

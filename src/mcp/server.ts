@@ -1,5 +1,4 @@
 import * as fs from "node:fs/promises";
-import * as path from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
@@ -9,9 +8,29 @@ import { SastScanner } from "../sast/index.js";
 import { ScaScanner } from "../sca/index.js";
 import { SecretHunter } from "../secrets/index.js";
 import type { FindingSeverity } from "../types/index.js";
+import { getWorkspaceRoot, resolveWorkspacePath } from "../utils/workspace-path.js";
 import { getPackageVersion } from "../version.js";
 
-export function createMcpServer(): McpServer {
+export interface McpServerConfig {
+  workspaceRoot?: string;
+  allowPrivatePolicy?: boolean;
+}
+
+function resolveEffectiveAllowPrivate(
+  requestedAllowPrivate?: boolean,
+  policyOverride?: boolean,
+): boolean {
+  if (policyOverride === false) {
+    return false;
+  }
+  const envPolicy = process.env.WEB_SEC_AUDITOR_ALLOW_PRIVATE?.trim().toLowerCase();
+  if (envPolicy === "false" || envPolicy === "0" || envPolicy === "no") {
+    return false;
+  }
+  return Boolean(requestedAllowPrivate);
+}
+
+export function createMcpServer(config?: McpServerConfig): McpServer {
   const server = new McpServer({
     name: "web-sec-auditor",
     version: getPackageVersion(),
@@ -34,7 +53,11 @@ export function createMcpServer(): McpServer {
     },
     async ({ url, timeoutMs, allowPrivate }) => {
       try {
-        const scanner = new DastScanner({ timeoutMs, allowPrivate });
+        const effectiveAllowPrivate = resolveEffectiveAllowPrivate(
+          allowPrivate,
+          config?.allowPrivatePolicy,
+        );
+        const scanner = new DastScanner({ timeoutMs, allowPrivate: effectiveAllowPrivate });
         const report = await scanner.scanUrl(url);
         return {
           content: [
@@ -70,18 +93,33 @@ export function createMcpServer(): McpServer {
         .describe("Minimum severity threshold"),
     },
     async ({ path: targetPath, threshold }) => {
-      const scanner = new SastScanner();
-      const report = await scanner.scanPath(targetPath, {
-        threshold: threshold as FindingSeverity | undefined,
-      });
-      return {
-        content: [
-          {
-            type: "text",
-            text: JSON.stringify(report, null, 2),
-          },
-        ],
-      };
+      try {
+        const workspaceRoot = getWorkspaceRoot(config?.workspaceRoot);
+        const safePath = await resolveWorkspacePath(targetPath, workspaceRoot);
+        const scanner = new SastScanner();
+        const report = await scanner.scanPath(safePath, {
+          threshold: threshold as FindingSeverity | undefined,
+          workspaceRoot,
+        });
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify(report, null, 2),
+            },
+          ],
+        };
+      } catch (err) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: `Code audit failed: ${(err as Error).message}`,
+            },
+          ],
+        };
+      }
     },
   );
 
@@ -98,18 +136,32 @@ export function createMcpServer(): McpServer {
         .describe("Minimum Shannon entropy threshold (default: 3.5)"),
     },
     async ({ path: targetPath, gitHistory, minEntropy }) => {
-      const hunter = new SecretHunter();
-      const report = gitHistory
-        ? await hunter.scanGitHistory(targetPath, { minEntropy })
-        : await hunter.scanPath(targetPath, { minEntropy });
-      return {
-        content: [
-          {
-            type: "text",
-            text: JSON.stringify(report, null, 2),
-          },
-        ],
-      };
+      try {
+        const workspaceRoot = getWorkspaceRoot(config?.workspaceRoot);
+        const safePath = await resolveWorkspacePath(targetPath, workspaceRoot);
+        const hunter = new SecretHunter();
+        const report = gitHistory
+          ? await hunter.scanGitHistory(safePath, { minEntropy, workspaceRoot })
+          : await hunter.scanPath(safePath, { minEntropy, workspaceRoot });
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify(report, null, 2),
+            },
+          ],
+        };
+      } catch (err) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: `Secret hunt failed: ${(err as Error).message}`,
+            },
+          ],
+        };
+      }
     },
   );
 
@@ -122,16 +174,30 @@ export function createMcpServer(): McpServer {
       includeDev: z.boolean().optional().describe("Include devDependencies in the scan"),
     },
     async ({ manifestPath, includeDev }) => {
-      const sca = new ScaScanner();
-      const report = await sca.scanManifest(manifestPath, { includeDev });
-      return {
-        content: [
-          {
-            type: "text",
-            text: JSON.stringify(report, null, 2),
-          },
-        ],
-      };
+      try {
+        const workspaceRoot = getWorkspaceRoot(config?.workspaceRoot);
+        const safePath = await resolveWorkspacePath(manifestPath, workspaceRoot);
+        const sca = new ScaScanner();
+        const report = await sca.scanManifest(safePath, { includeDev, workspaceRoot });
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify(report, null, 2),
+            },
+          ],
+        };
+      } catch (err) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: `Dependency audit failed: ${(err as Error).message}`,
+            },
+          ],
+        };
+      }
     },
   );
 
@@ -145,18 +211,17 @@ export function createMcpServer(): McpServer {
       ruleId: z.string().describe("Vulnerability rule ID (e.g. SEC-INJ-SQLI, SEC-INJ-CMD)"),
     },
     async ({ filePath, lineNumber, ruleId }) => {
-      const resolved = path.resolve(filePath);
-
-      // Path traversal security verification
-      const cwd = process.cwd();
-      const relative = path.relative(cwd, resolved);
-      if (relative.startsWith("..") && !path.isAbsolute(filePath)) {
+      let safePath: string;
+      try {
+        const workspaceRoot = getWorkspaceRoot(config?.workspaceRoot);
+        safePath = await resolveWorkspacePath(filePath, workspaceRoot);
+      } catch (err) {
         return {
           isError: true,
           content: [
             {
               type: "text",
-              text: `Path traversal restriction: filePath '${filePath}' resolves outside the current working directory.`,
+              text: (err as Error).message,
             },
           ],
         };
@@ -164,7 +229,19 @@ export function createMcpServer(): McpServer {
 
       let content: string;
       try {
-        content = await fs.readFile(resolved, "utf-8");
+        const stat = await fs.stat(safePath);
+        if (!stat.isFile()) {
+          return {
+            isError: true,
+            content: [
+              {
+                type: "text",
+                text: `Target '${filePath}' is not a regular file.`,
+              },
+            ],
+          };
+        }
+        content = await fs.readFile(safePath, "utf-8");
       } catch (err) {
         return {
           isError: true,
@@ -178,7 +255,7 @@ export function createMcpServer(): McpServer {
       }
 
       const patchEngine = new PatchEngine();
-      const recipe = patchEngine.generatePatch(resolved, content, lineNumber, ruleId);
+      const recipe = patchEngine.generatePatch(safePath, content, lineNumber, ruleId);
 
       if (!recipe) {
         return {

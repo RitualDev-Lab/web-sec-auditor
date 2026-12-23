@@ -9,3 +9,4 @@ export * from "./reporting/index.js";
 export * from "./mcp/index.js";
 export * from "./bot/index.js";
 export * from "./action.js";
+export * from "./utils/workspace-path.js";

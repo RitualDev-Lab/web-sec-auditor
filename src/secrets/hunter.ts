@@ -9,6 +9,12 @@ import type {
   SecretScanOptions,
   SecretScanReport,
 } from "../types/index.js";
+import {
+  WorkspacePathError,
+  getWorkspaceRoot,
+  isPathWithinRoot,
+  resolveWorkspacePath,
+} from "../utils/workspace-path.js";
 import { calculateShannonEntropy } from "./entropy.js";
 import { SECRET_PATTERNS } from "./patterns.js";
 import { verifyAiSecret } from "./verifier.js";
@@ -197,7 +203,9 @@ export class SecretHunter {
     options?: SecretScanOptions,
   ): Promise<SecretScanReport> {
     const startTime = Date.now();
-    const resolvedPath = path.resolve(targetPath);
+    const resolvedPath = options?.workspaceRoot
+      ? await resolveWorkspacePath(targetPath, options.workspaceRoot)
+      : await fs.realpath(path.resolve(targetPath));
     const stat = await fs.stat(resolvedPath);
 
     const filesToScan: string[] = [];
@@ -207,7 +215,15 @@ export class SecretHunter {
     if (stat.isFile()) {
       filesToScan.push(resolvedPath);
     } else if (stat.isDirectory()) {
-      await this.collectFiles(resolvedPath, filesToScan, excludeDirs, maxSizeBytes);
+      const visitedDirs = new Set<string>();
+      await this.collectFiles(
+        resolvedPath,
+        resolvedPath,
+        filesToScan,
+        excludeDirs,
+        maxSizeBytes,
+        visitedDirs,
+      );
     }
 
     const allFindings: SecretFinding[] = [];
@@ -262,17 +278,38 @@ export class SecretHunter {
     options?: SecretScanOptions,
   ): Promise<SecretScanReport> {
     const startTime = Date.now();
-    const resolvedPath = path.resolve(repoPath);
-    const maxCommits = options?.maxCommits ?? 30;
+    const resolvedPath = options?.workspaceRoot
+      ? await resolveWorkspacePath(repoPath, options.workspaceRoot)
+      : await fs.realpath(path.resolve(repoPath));
+    const rawMax = options?.maxCommits ?? 30;
+    const maxCommits = Number.isFinite(rawMax) ? Math.max(1, Math.min(1000, Math.floor(rawMax))) : 30;
 
     let gitOutput = "";
     try {
+      if (options?.workspaceRoot) {
+        const canonicalRoot = await fs.realpath(getWorkspaceRoot(options.workspaceRoot));
+        const { stdout: topLevelStdout } = await execFileAsync(
+          "git",
+          ["rev-parse", "--show-toplevel"],
+          { cwd: resolvedPath },
+        );
+        const realTopLevel = await fs.realpath(topLevelStdout.trim());
+        if (!isPathWithinRoot(canonicalRoot, realTopLevel)) {
+          throw new WorkspacePathError(
+            `Path traversal restriction: git repository root '${realTopLevel}' is outside the allowed workspace root.`,
+          );
+        }
+      }
+
       const { stdout } = await execFileAsync("git", ["log", "-p", `--max-count=${maxCommits}`], {
         cwd: resolvedPath,
         maxBuffer: 10 * 1024 * 1024,
       });
       gitOutput = stdout;
-    } catch {
+    } catch (err) {
+      if (err instanceof WorkspacePathError) {
+        throw err;
+      }
       // Not a git repo or git not found
       return {
         targetPath: resolvedPath,
@@ -352,35 +389,61 @@ export class SecretHunter {
 
   private async collectFiles(
     dir: string,
+    scanRootReal: string,
     filesList: string[],
     excludeDirs: Set<string>,
     maxSizeBytes: number,
+    visitedDirs: Set<string>,
   ): Promise<void> {
+    let realDir: string;
+    try {
+      realDir = await fs.realpath(dir);
+    } catch {
+      return;
+    }
+
+    if (!isPathWithinRoot(scanRootReal, realDir) || visitedDirs.has(realDir)) {
+      return;
+    }
+    visitedDirs.add(realDir);
+
     let entries: import("node:fs").Dirent[] = [];
     try {
-      entries = await fs.readdir(dir, { withFileTypes: true });
+      entries = await fs.readdir(realDir, { withFileTypes: true });
     } catch {
       return;
     }
 
     for (const entry of entries) {
-      const fullPath = path.join(dir, entry.name);
+      if (entry.isSymbolicLink()) {
+        continue;
+      }
+      const fullPath = path.join(realDir, entry.name);
 
       if (entry.isDirectory()) {
         if (!excludeDirs.has(entry.name)) {
-          await this.collectFiles(fullPath, filesList, excludeDirs, maxSizeBytes);
+          await this.collectFiles(
+            fullPath,
+            scanRootReal,
+            filesList,
+            excludeDirs,
+            maxSizeBytes,
+            visitedDirs,
+          );
         }
       } else if (entry.isFile()) {
         const ext = path.extname(entry.name).toLowerCase();
         if (BINARY_EXTENSIONS.has(ext)) continue;
 
         try {
-          const fileStat = await fs.stat(fullPath);
-          if (fileStat.size <= maxSizeBytes) {
-            filesList.push(fullPath);
+          const realFile = await fs.realpath(fullPath);
+          if (!isPathWithinRoot(scanRootReal, realFile)) continue;
+          const fileStat = await fs.stat(realFile);
+          if (fileStat.isFile() && fileStat.size <= maxSizeBytes) {
+            filesList.push(realFile);
           }
         } catch {
-          // Skip if stat fails
+          // Skip if stat/realpath fails
         }
       }
     }

@@ -9,6 +9,7 @@ import type {
   SastScanReport,
   SupportedLanguage,
 } from "../types/index.js";
+import { isPathWithinRoot, resolveWorkspacePath } from "../utils/workspace-path.js";
 import { RuleRegistry } from "./registry.js";
 import { InterFileTaintAnalyzer } from "./taint-flow.js";
 import { detectLanguage } from "./utils.js";
@@ -206,7 +207,9 @@ export class SastScanner {
    */
   public async scanPath(targetPath: string, options?: SastScanOptions): Promise<SastScanReport> {
     const startTime = Date.now();
-    const resolvedPath = path.resolve(targetPath);
+    const resolvedPath = options?.workspaceRoot
+      ? await resolveWorkspacePath(targetPath, options.workspaceRoot)
+      : await fs.realpath(path.resolve(targetPath));
     const stat = await fs.stat(resolvedPath);
 
     const filesToScan: string[] = [];
@@ -216,7 +219,15 @@ export class SastScanner {
     if (stat.isFile()) {
       filesToScan.push(resolvedPath);
     } else if (stat.isDirectory()) {
-      await this.collectFiles(resolvedPath, filesToScan, excludeDirs, maxSizeBytes);
+      const visitedDirs = new Set<string>();
+      await this.collectFiles(
+        resolvedPath,
+        resolvedPath,
+        filesToScan,
+        excludeDirs,
+        maxSizeBytes,
+        visitedDirs,
+      );
     }
 
     const allFindings: SastFinding[] = [];
@@ -269,23 +280,47 @@ export class SastScanner {
 
   private async collectFiles(
     dir: string,
+    scanRootReal: string,
     filesList: string[],
     excludeDirs: Set<string>,
     maxSizeBytes: number,
+    visitedDirs: Set<string>,
   ): Promise<void> {
+    let realDir: string;
+    try {
+      realDir = await fs.realpath(dir);
+    } catch {
+      return;
+    }
+
+    if (!isPathWithinRoot(scanRootReal, realDir) || visitedDirs.has(realDir)) {
+      return;
+    }
+    visitedDirs.add(realDir);
+
     let entries: import("node:fs").Dirent[] = [];
     try {
-      entries = await fs.readdir(dir, { withFileTypes: true });
+      entries = await fs.readdir(realDir, { withFileTypes: true });
     } catch {
       return;
     }
 
     for (const entry of entries) {
-      const fullPath = path.join(dir, entry.name);
+      if (entry.isSymbolicLink()) {
+        continue;
+      }
+      const fullPath = path.join(realDir, entry.name);
 
       if (entry.isDirectory()) {
         if (!excludeDirs.has(entry.name)) {
-          await this.collectFiles(fullPath, filesList, excludeDirs, maxSizeBytes);
+          await this.collectFiles(
+            fullPath,
+            scanRootReal,
+            filesList,
+            excludeDirs,
+            maxSizeBytes,
+            visitedDirs,
+          );
         }
       } else if (entry.isFile()) {
         // Skip minified files
@@ -296,12 +331,14 @@ export class SastScanner {
         if (lang === "unknown") continue;
 
         try {
-          const fileStat = await fs.stat(fullPath);
-          if (fileStat.size <= maxSizeBytes) {
-            filesList.push(fullPath);
+          const realFile = await fs.realpath(fullPath);
+          if (!isPathWithinRoot(scanRootReal, realFile)) continue;
+          const fileStat = await fs.stat(realFile);
+          if (fileStat.isFile() && fileStat.size <= maxSizeBytes) {
+            filesList.push(realFile);
           }
         } catch {
-          // Skip if stat fails
+          // Skip if stat/realpath fails
         }
       }
     }
