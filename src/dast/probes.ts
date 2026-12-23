@@ -1,4 +1,51 @@
 import type { DastScanOptions, SecurityFinding } from "../types/index.js";
+import { safeHttpRequest, validateSafeUrl, validateSafeUrlAsync } from "./url-validator.js";
+
+async function dispatchProbeRequest(
+  targetUrl: string,
+  init: { method: string; headers: Record<string, string>; body?: string },
+  options?: DastScanOptions & { customFetch?: typeof fetch },
+): Promise<{ status: number; headers: Record<string, string>; body: string }> {
+  const allowPrivate = options?.allowPrivate ?? false;
+  const timeoutMs = options?.timeoutMs ?? 5000;
+
+  if (options?.customFetch) {
+    const syncCheck = validateSafeUrl(targetUrl, allowPrivate);
+    if (!syncCheck.valid) {
+      throw new Error(syncCheck.error);
+    }
+    /* nosec */ const res = await options.customFetch(targetUrl, {
+      method: init.method,
+      headers: init.headers,
+      body: init.body,
+      redirect: "manual",
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const headers: Record<string, string> = {};
+    res.headers.forEach((value, key) => {
+      headers[key.toLowerCase()] = value;
+    });
+    const body = await res.text();
+    return { status: res.status, headers, body };
+  }
+
+  const res = await safeHttpRequest(targetUrl, {
+    method: init.method,
+    headers: init.headers,
+    body: init.body,
+    timeoutMs,
+    allowPrivate,
+    followRedirects: false,
+    dnsLookup: options?.dnsLookup,
+    createConnection: options?.createConnection,
+  });
+
+  return {
+    status: res.statusCode,
+    headers: res.headers,
+    body: res.body,
+  };
+}
 
 /**
  * Non-destructive active probe checking for CORS arbitrary origin reflection.
@@ -9,22 +56,31 @@ export async function probeCorsReflection(
   options?: DastScanOptions & { customFetch?: typeof fetch },
 ): Promise<SecurityFinding[]> {
   const findings: SecurityFinding[] = [];
-  const fetchFn = options?.customFetch || fetch;
-  const timeoutMs = options?.timeoutMs ?? 5000;
+  const allowPrivate = options?.allowPrivate ?? false;
+
+  const check = options?.customFetch
+    ? validateSafeUrl(targetUrl, allowPrivate)
+    : await validateSafeUrlAsync(targetUrl, allowPrivate, options?.dnsLookup);
+  if (!check.valid) {
+    throw new Error(check.error);
+  }
 
   try {
-    const res = await fetchFn(targetUrl, {
-      method: "OPTIONS",
-      headers: {
-        Origin: "https://evil.com",
-        "Access-Control-Request-Method": "POST",
-        "User-Agent": options?.userAgent || "WebSecAuditor-ActiveProbe",
+    const res = await dispatchProbeRequest(
+      targetUrl,
+      {
+        method: "OPTIONS",
+        headers: {
+          Origin: "https://evil.com",
+          "Access-Control-Request-Method": "POST",
+          "User-Agent": options?.userAgent || "WebSecAuditor-ActiveProbe",
+        },
       },
-      signal: AbortSignal.timeout(timeoutMs),
-    });
+      options,
+    );
 
-    const allowOrigin = res.headers.get("access-control-allow-origin");
-    const allowCreds = res.headers.get("access-control-allow-credentials") === "true";
+    const allowOrigin = res.headers["access-control-allow-origin"];
+    const allowCreds = res.headers["access-control-allow-credentials"] === "true";
 
     if (allowOrigin === "https://evil.com" || allowOrigin === "evil.com") {
       findings.push({
@@ -59,26 +115,35 @@ export async function probeCsrfMutations(
   options?: DastScanOptions & { customFetch?: typeof fetch },
 ): Promise<SecurityFinding[]> {
   const findings: SecurityFinding[] = [];
-  const fetchFn = options?.customFetch || fetch;
-  const timeoutMs = options?.timeoutMs ?? 5000;
+  const allowPrivate = options?.allowPrivate ?? false;
+
+  const check = options?.customFetch
+    ? validateSafeUrl(targetUrl, allowPrivate)
+    : await validateSafeUrlAsync(targetUrl, allowPrivate, options?.dnsLookup);
+  if (!check.valid) {
+    throw new Error(check.error);
+  }
 
   try {
-    const res = await fetchFn(targetUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-        "User-Agent": options?.userAgent || "WebSecAuditor-ActiveProbe",
+    const res = await dispatchProbeRequest(
+      targetUrl,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "User-Agent": options?.userAgent || "WebSecAuditor-ActiveProbe",
+        },
+        body: "__probe_check=1",
       },
-      body: "__probe_check=1",
-      signal: AbortSignal.timeout(timeoutMs),
-    });
+      options,
+    );
 
     // Check if mutation was accepted without standard anti-CSRF tokens or SameSite cookie protection
     const status = res.status;
     const hasCsrfHeader =
-      res.headers.has("x-csrf-token") ||
-      res.headers.has("x-xsrf-token") ||
-      res.headers.has("csrf-token");
+      "x-csrf-token" in res.headers ||
+      "x-xsrf-token" in res.headers ||
+      "csrf-token" in res.headers;
 
     // If endpoint responds with 2xx status without any anti-CSRF challenge or header
     if (status >= 200 && status < 300 && !hasCsrfHeader) {
@@ -115,8 +180,14 @@ export async function probeGraphqlIntrospection(
   options?: DastScanOptions & { customFetch?: typeof fetch },
 ): Promise<SecurityFinding[]> {
   const findings: SecurityFinding[] = [];
-  const fetchFn = options?.customFetch || fetch;
-  const timeoutMs = options?.timeoutMs ?? 5000;
+  const allowPrivate = options?.allowPrivate ?? false;
+
+  const check = options?.customFetch
+    ? validateSafeUrl(targetUrl, allowPrivate)
+    : await validateSafeUrlAsync(targetUrl, allowPrivate, options?.dnsLookup);
+  if (!check.valid) {
+    throw new Error(check.error);
+  }
 
   // Probe candidates: current URL if contains graphql, or /graphql /api/graphql
   let probeUrls = [targetUrl];
@@ -138,19 +209,22 @@ export async function probeGraphqlIntrospection(
 
   for (const url of probeUrls) {
     try {
-      const res = await fetchFn(url, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-          "User-Agent": options?.userAgent || "WebSecAuditor-ActiveProbe",
+      const res = await dispatchProbeRequest(
+        url,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            "User-Agent": options?.userAgent || "WebSecAuditor-ActiveProbe",
+          },
+          body: introspectionQuery,
         },
-        body: introspectionQuery,
-        signal: AbortSignal.timeout(timeoutMs),
-      });
+        options,
+      );
 
       if (res.status === 200) {
-        const body = (await res.json()) as {
+        const body = JSON.parse(res.body) as {
           data?: { __schema?: { types?: Array<{ name: string }> } };
         };
         if (body?.data?.__schema?.types && body.data.__schema.types.length > 0) {

@@ -1,3 +1,5 @@
+import type * as http from "node:http";
+
 export type FindingSeverity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO";
 
 export type SecurityGrade = "A+" | "A" | "B" | "C" | "D" | "F";
@@ -95,6 +97,7 @@ export interface DastScanOptions {
   timeoutMs?: number; // default: 10000ms
   userAgent?: string;
   followRedirects?: boolean;
+  maxRedirects?: number;
   checkTlsCert?: boolean;
   allowPrivate?: boolean; // default: false (SSRF protection blocks localhost & private RFC 1918 IPs)
   customHeaders?: Record<string, string>;
@@ -104,6 +107,11 @@ export interface DastScanOptions {
     testCsrfMutations?: boolean;
     testGraphqlIntrospection?: boolean;
   };
+  dnsLookup?: (
+    hostname: string,
+    options: { all: true },
+  ) => Promise<Array<{ address: string; family: number }>>;
+  createConnection?: http.RequestOptions["createConnection"];
 }
 
 export type SupportedLanguage = "typescript" | "javascript" | "python" | "go" | "all";
@@ -180,6 +188,7 @@ export interface SastScanOptions {
   maxFileSizeKb?: number;
   ignoreTestFiles?: boolean;
   minConfidence?: "HIGH" | "MEDIUM" | "LOW";
+  workspaceRoot?: string;
 }
 
 // ─── Phase 3: Secret Detection Types ─────────────────────────
@@ -248,6 +257,7 @@ export interface SecretScanOptions {
   maxFileSizeKb?: number;
   verifySecrets?: boolean;
   ignoreTestFiles?: boolean;
+  workspaceRoot?: string;
 }
 
 // ─── Phase 3: Software Composition Analysis (SCA) Types ──────
@@ -313,6 +323,7 @@ export interface ScaScanOptions {
   threshold?: FindingSeverity;
   timeoutMs?: number;
   ecosystem?: string;
+  workspaceRoot?: string;
 }
 
 // ─── Inter-File AST Taint Flow Types ─────────────────────────

@@ -1,1 +1,1 @@
-export { createMcpServer, startMcpServer } from "./server.js";
+export { createMcpServer, startMcpServer, type McpServerConfig } from "./server.js";

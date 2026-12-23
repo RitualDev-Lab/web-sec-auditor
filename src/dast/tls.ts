@@ -1,8 +1,16 @@
+import * as net from "node:net";
 import tls from "node:tls";
 import type { SecurityFinding, TlsAuditResult } from "../types/index.js";
+import {
+  type DnsLookupFn,
+  stripIpv6Brackets,
+  validateSafeUrlAsync,
+} from "./url-validator.js";
 
 export interface TlsCheckOptions {
   timeoutMs?: number;
+  allowPrivate?: boolean;
+  dnsLookup?: DnsLookupFn;
 }
 
 export async function evaluateTls(
@@ -42,16 +50,26 @@ export async function evaluateTls(
     };
   }
 
-  // Target is HTTPS - Inspect Peer Certificate using Node tls
+  // Target is HTTPS - Validate SSRF safety & pin DNS before inspecting Peer Certificate
+  const validation = await validateSafeUrlAsync(
+    urlStr,
+    options.allowPrivate ?? false,
+    options.dnsLookup,
+  );
+  if (!validation.valid || !validation.pinnedAddress) {
+    throw new Error(validation.error || `SSRF Protection: Blocked TLS audit for "${urlStr}".`);
+  }
+
   const port = url.port ? Number.parseInt(url.port, 10) : 443;
-  const host = url.hostname;
+  const cleanHost = stripIpv6Brackets(url.hostname);
+  const servername = net.isIP(cleanHost) === 0 ? cleanHost : undefined;
 
   return new Promise((resolve) => {
     const socket = tls.connect(
       {
-        host,
+        host: validation.pinnedAddress,
         port,
-        servername: host,
+        ...(servername ? { servername } : {}),
         rejectUnauthorized: false, // nosec: inspect expired/self-signed certs for testing
       },
       () => {
