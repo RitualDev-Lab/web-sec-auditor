@@ -67,7 +67,7 @@
   "homepage": "https://github.com/RitualDev-Lab/web-sec-auditor#readme",
   "packageManager": "pnpm@9.15.4",
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@ritualdev-lab/poly": "^0.8.0",
     "zod": "4.6.7"
   },
