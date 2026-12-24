@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import * as fsSync from "node:fs";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -212,14 +213,16 @@ describe("Phase 2: Batch Auto-Fix, Expanded Recipes & Security Header Remediatio
     }
   });
 
-  test("CLI audit --fix and fix-headers execute end-to-end on built dist", async () => {
+  test("CLI audit --fix and fix-headers execute end-to-end", async () => {
     const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "wsa-cli-e2e-"));
     try {
-      const cliEntry = path.resolve(process.cwd(), "dist", "cli.js");
+      const distCli = path.resolve(process.cwd(), "dist", "cli.js");
+      const srcCli = path.resolve(process.cwd(), "src", "cli.ts");
+      const cliArgsPrefix = fsSync.existsSync(distCli) ? [distCli] : ["--import", "tsx", srcCli];
       const srcFile = path.join(tmpDir, "vuln.ts");
       await fs.writeFile(srcFile, 'const h = createHash("md5").update("a").digest("hex");\n', "utf8");
 
-      const fixRun = spawnSync(process.execPath, [cliEntry, "audit", tmpDir, "--fix"], {
+      const fixRun = spawnSync(process.execPath, [...cliArgsPrefix, "audit", tmpDir, "--fix"], {
         encoding: "utf8",
       });
       assert.equal(fixRun.status, 0, fixRun.stderr);
@@ -227,7 +230,7 @@ describe("Phase 2: Batch Auto-Fix, Expanded Recipes & Security Header Remediatio
       const afterSrc = await fs.readFile(srcFile, "utf8");
       assert.ok(afterSrc.includes('"sha256"'));
 
-      const hdrRun = spawnSync(process.execPath, [cliEntry, "fix-headers", tmpDir, "--json"], {
+      const hdrRun = spawnSync(process.execPath, [...cliArgsPrefix, "fix-headers", tmpDir, "--json"], {
         encoding: "utf8",
       });
       assert.equal(hdrRun.status, 0, hdrRun.stderr);
