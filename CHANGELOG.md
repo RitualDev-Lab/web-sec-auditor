@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.1.6] - 2026-12-24
+
+### Added
+- **Batch Auto-Fix (`audit --fix [--dry-run] [--verify-tests]`)**: Automatically patches SAST findings in-place, extracts/redacts leaked hardcoded secrets (updating `.gitignore`), and pins vulnerable dependencies/overrides in `package.json` with optional test-suite verification and automatic rollback.
+- **Expanded Remediation Recipes (`src/patch/templates.ts`)**: Added deterministic recipes for `SEC-CRYP-WEAK-HASH`, `SEC-CRYP-JWT-NONE`, `SEC-CRYP-INSECURE-RANDOM`, `SEC-CONF-DEBUG`, and extended `SEC-CONF-DISABLE-TLS` (`NODE_TLS_REJECT_UNAUTHORIZED='0'`, Python `verify=False`, Go `InsecureSkipVerify`).
+- **HTTP Security Header Remediation (`web-sec-auditor fix-headers [dir] [--url <url>]`)**: Automatically merges missing CSP, HSTS, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, and `Permissions-Policy` into `vercel.json` or Cloudflare Pages / Netlify `_headers`.
+
 ## [1.1.5] - 2026-12-23
 
 ### Security & Fixed

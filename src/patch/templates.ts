@@ -83,17 +83,37 @@ export function generateRemediation(snippet: string, ruleId: string): PatchRepla
     }
   }
 
-  // 5. Insecure TLS: Remove rejectUnauthorized: false
+  // 5. Insecure TLS: Remove rejectUnauthorized: false / verify=False / NODE_TLS_REJECT_UNAUTHORIZED='0'
   if (ruleId === "SEC-CONF-DISABLE-TLS") {
     if (/rejectUnauthorized\s*:\s*false/i.test(trimmed)) {
-      const replaced = trimmed.replace(
-        /rejectUnauthorized\s*:\s*false/i,
-        "rejectUnauthorized: true",
-      );
       return {
         originalText: trimmed,
-        replacementText: replaced,
+        replacementText: trimmed.replace(/rejectUnauthorized\s*:\s*false/i, "rejectUnauthorized: true"),
         explanation: "Enforced TLS certificate chain verification (rejectUnauthorized: true).",
+      };
+    }
+    if (/NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"]0['"]/i.test(trimmed)) {
+      return {
+        originalText: trimmed,
+        replacementText: trimmed.replace(
+          /NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*(['"])0\1/i,
+          "NODE_TLS_REJECT_UNAUTHORIZED = $11$1",
+        ),
+        explanation: "Restored Node.js TLS certificate validation (NODE_TLS_REJECT_UNAUTHORIZED='1').",
+      };
+    }
+    if (/verify\s*=\s*False/.test(trimmed)) {
+      return {
+        originalText: trimmed,
+        replacementText: trimmed.replace(/verify\s*=\s*False/, "verify=True"),
+        explanation: "Enforced TLS certificate verification in Python requests (verify=True).",
+      };
+    }
+    if (/InsecureSkipVerify\s*:\s*true/i.test(trimmed)) {
+      return {
+        originalText: trimmed,
+        replacementText: trimmed.replace(/InsecureSkipVerify\s*:\s*true/i, "InsecureSkipVerify: false"),
+        explanation: "Enforced Go TLS certificate validation (InsecureSkipVerify: false).",
       };
     }
   }
@@ -138,6 +158,70 @@ export function generateRemediation(snippet: string, ruleId: string): PatchRepla
         replacementText: `${findMatch[1]}.${findMatch[2]}(sanitize(${findMatch[3]}))${findMatch[4]} /* Sanitize untrusted query payload */`,
         explanation:
           "Sanitized MongoDB query expression against operator injection ($where, $regex, $ne).",
+      };
+    }
+  }
+
+  // 9. Weak Cryptographic Hash (MD5 / SHA-1 -> SHA-256)
+  if (ruleId === "SEC-CRYP-WEAK-HASH") {
+    if (/createHash\s*\(\s*["'](?:md5|sha1)["']/i.test(trimmed)) {
+      return {
+        originalText: trimmed,
+        replacementText: trimmed.replace(
+          /createHash\s*\(\s*(["'])(?:md5|sha1)\1/i,
+          "createHash($1sha256$1",
+        ),
+        explanation: "Upgraded broken MD5/SHA-1 hash algorithm to SHA-256.",
+      };
+    }
+    if (/hashlib\.(?:md5|sha1)\s*\(/i.test(trimmed)) {
+      return {
+        originalText: trimmed,
+        replacementText: trimmed.replace(/hashlib\.(?:md5|sha1)\s*\(/i, "hashlib.sha256("),
+        explanation: "Upgraded Python hashlib call from MD5/SHA-1 to SHA-256.",
+      };
+    }
+  }
+
+  // 10. JWT 'none' algorithm disabled
+  if (ruleId === "SEC-CRYP-JWT-NONE") {
+    if (/algorithms\s*:\s*\[[^\]]*["']none["']/i.test(trimmed)) {
+      return {
+        originalText: trimmed,
+        replacementText: trimmed.replace(/(["'])none\1/gi, "$1HS256$1"),
+        explanation: "Replaced insecure JWT 'none' algorithm with explicit 'HS256'.",
+      };
+    }
+  }
+
+  // 11. Insecure Math.random() in security token context -> crypto.randomUUID()
+  if (ruleId === "SEC-CRYP-INSECURE-RANDOM") {
+    if (/Math\.random\s*\(\)/i.test(trimmed)) {
+      return {
+        originalText: trimmed,
+        replacementText: trimmed.replace(/Math\.random\s*\(\)/gi, "globalThis.crypto.randomUUID()"),
+        explanation: "Replaced predictable Math.random() with cryptographically secure randomUUID().",
+      };
+    }
+  }
+
+  // 12. Production debug mode enabled -> guard with NODE_ENV
+  if (ruleId === "SEC-CONF-DEBUG") {
+    if (/\bdebug\s*:\s*true\b/i.test(trimmed)) {
+      return {
+        originalText: trimmed,
+        replacementText: trimmed.replace(
+          /\bdebug\s*:\s*true\b/i,
+          'debug: process.env.NODE_ENV !== "production"',
+        ),
+        explanation: "Disabled hardcoded debug flag in production via NODE_ENV guard.",
+      };
+    }
+    if (/^DEBUG\s*=\s*True\b/.test(trimmed)) {
+      return {
+        originalText: trimmed,
+        replacementText: 'DEBUG = os.environ.get("NODE_ENV") == "development"',
+        explanation: "Replaced hardcoded Python DEBUG = True with environment check.",
       };
     }
   }

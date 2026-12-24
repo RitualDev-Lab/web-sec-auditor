@@ -23,9 +23,11 @@
 ### Zero-Friction 30-Second Quickstart (No Clone Required)
 
 ```bash
-# 1. Zero-install CLI (npx -y) — offline sample demo or repo/URL audit
+# 1. Zero-install CLI (npx -y) — offline sample demo, audit, or auto-fix
 npx -y @ritualdev-lab/web-sec-auditor demo
 npx -y @ritualdev-lab/web-sec-auditor audit . --threshold HIGH
+npx -y @ritualdev-lab/web-sec-auditor audit . --fix --verify-tests
+npx -y @ritualdev-lab/web-sec-auditor fix-headers .
 
 # 2. Global CLI install (npm install -g)
 npm install -g @ritualdev-lab/web-sec-auditor

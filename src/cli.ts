@@ -11,7 +11,7 @@ import {
 import { DastScanner } from "./dast/index.js";
 import { runOfflineDemo } from "./demo.js";
 import { startMcpServer } from "./mcp/index.js";
-import { PatchEngine } from "./patch/index.js";
+import { PatchEngine, fixSecurityHeaders, runBatchAutoFix } from "./patch/index.js";
 import { generateHtmlReport, generateSarifReport } from "./reporting/index.js";
 import { SastScanner } from "./sast/index.js";
 import { ScaScanner } from "./sca/index.js";
@@ -41,7 +41,8 @@ const HELP_TEXT = `
 
   COMMANDS:
     demo [--markdown|--json] Run zero-config offline audit on a sample web app fixture
-    audit [target]        Run unified multi-vector audit (DAST if URL, or SAST+Secrets+SCA)
+    audit [target] [--fix] Run unified multi-vector audit (--fix auto-patches SAST, secrets & CVEs)
+    fix-headers [dir]     Write or merge missing HTTP security headers (vercel.json / _headers)
     scan-url <url>        Audit a live web application or API endpoint (DAST & Headers)
     scan-code <path>      Audit local source code or repository (SAST & OWASP Top 10)
     scan-secrets <path>   Hunt for leaked API keys and high-entropy credentials
@@ -74,6 +75,8 @@ const HELP_TEXT = `
     --diff                      Display unified git diff auto-patch recipes in scan reports
     --line <number>             Target line number for patch command
     --rule <ruleId>             Rule ID for patch command (e.g. SEC-INJ-SQLI)
+    --fix                       Batch auto-remediate SAST, secret & CVE findings during audit
+    --verify-tests              Run repository tests after patching and roll back on failure
     --dry-run                   Preview patch unified diff without modifying file on disk
     --port <number>             Port for bot webhook listener (default: 3000)
     --secret <secret>           Webhook HMAC secret (Prefer WEBHOOK_SECRET env var for security)
@@ -600,16 +603,49 @@ async function main() {
         console.log(`📊 Executive HTML dashboard saved to '${htmlPath}'`);
       }
 
-      // Evaluate CI/CD fail-on gate
+      // Evaluate batch auto-fix or CI/CD fail-on gate
+      const applyFix = args.includes("--fix");
+      if (applyFix && !isUrl) {
+        const fixReport = await runBatchAutoFix({
+          targetDir: target,
+          sastFindings: sastReport?.findings,
+          secretFindings: secretReport?.findings,
+          scaFindings: scaReport?.findings,
+          dryRun: args.includes("--dry-run"),
+          verifyTests: args.includes("--verify-tests"),
+          includeTestFiles: !args.includes("--ignore-test-files"),
+        });
+
+        console.log(
+          `\n🛠️  Batch Auto-Fix (${fixReport.dryRun ? "DRY-RUN" : "APPLIED"}): ${fixReport.appliedCount} fix(es) across ${fixReport.filesModified.length} file(s) (${fixReport.skippedCount} skipped)`,
+        );
+        for (const fx of fixReport.appliedFixes) {
+          const loc = fx.line ? `:${fx.line}` : "";
+          console.log(`   ✅ [${fx.kind.toUpperCase()}] ${fx.file}${loc} (${fx.ruleId}) — ${fx.summary}`);
+        }
+        if (fixReport.verification?.ran) {
+          if (fixReport.verification.passed) {
+            console.log(`   🧪 Verified with '${fixReport.verification.testCommand}' (PASS)`);
+          } else {
+            console.error(
+              `   ❌ Test verification failed ('${fixReport.verification.testCommand}'); changes reverted.`,
+            );
+            process.exit(1);
+          }
+        }
+      }
+
       const allFindings = [
         ...(dastReport?.findings || []),
         ...(sastReport?.findings || []),
         ...(secretReport?.findings || []),
         ...(scaReport?.findings || []),
       ];
-      checkFailOn(allFindings, failOnLevel, {
-        ignoreTestFiles: args.includes("--ignore-test-files"),
-      });
+      if (!applyFix || args.includes("--dry-run")) {
+        checkFailOn(allFindings, failOnLevel, {
+          ignoreTestFiles: args.includes("--ignore-test-files"),
+        });
+      }
 
       const isQuiet =
         args.includes("--quiet") ||
@@ -617,11 +653,68 @@ async function main() {
         process.env.CI === "true" ||
         process.env.QUIET === "true";
       if (!isQuiet) {
+        const fixCta =
+          !applyFix && !isUrl && allFindings.length > 0
+            ? `\n🛠️  Auto-remediate findings: npx -y @ritualdev-lab/web-sec-auditor audit ${target} --fix`
+            : "";
         console.log(`
-─────────────────────────────────────────────────────────────
+─────────────────────────────────────────────────────────────${fixCta}
 💡 Security documentation & verification guides: https://ritualdev.in/web-sec-auditor
 ─────────────────────────────────────────────────────────────
 `);
+      }
+      break;
+    }
+
+    case "fix-headers": {
+      const targetArg = args[1] && !args[1].startsWith("-") ? args[1] : ".";
+      const urlIdx = args.indexOf("--url");
+      const probeUrl = urlIdx !== -1 ? args[urlIdx + 1] : undefined;
+      const dryRun = args.includes("--dry-run");
+      const formatIdx = args.indexOf("--format");
+      const isJson =
+        args.includes("--json") ||
+        (formatIdx !== -1 && args[formatIdx + 1]?.toLowerCase() === "json");
+
+      let missingHeaderKeys: string[] | undefined;
+      if (probeUrl) {
+        const allowPrivate = args.includes("--allow-private");
+        const dast = new DastScanner({ allowPrivate });
+        const dastReport = await dast.scanUrl(probeUrl);
+        const ruleToHeader: Record<string, string> = {
+          "SEC-HDR-CSP-MISSING": "Content-Security-Policy",
+          "SEC-HDR-HSTS-MISSING": "Strict-Transport-Security",
+          "SEC-HDR-CLICKJACKING-RISK": "X-Frame-Options",
+          "SEC-HDR-XCTO-MISSING": "X-Content-Type-Options",
+          "SEC-HDR-REFERRER-MISSING": "Referrer-Policy",
+        };
+        const detected = dastReport.findings
+          .map((f) => ruleToHeader[f.id])
+          .filter((h): h is string => Boolean(h));
+        if (detected.length > 0) {
+          missingHeaderKeys = Array.from(new Set(detected));
+        }
+      }
+
+      const res = await fixSecurityHeaders({
+        targetDir: targetArg,
+        dryRun,
+        missingHeaderKeys,
+      });
+
+      if (isJson) {
+        console.log(JSON.stringify(res, null, 2));
+      } else {
+        console.log(
+          `\n🛡️  Security Headers ${res.dryRun ? "(DRY-RUN)" : "Applied"} -> ${res.targetFile} [${res.format}]`,
+        );
+        if (res.headersAdded.length === 0) {
+          console.log("   ✅ All recommended security headers are already configured.");
+        } else {
+          for (const h of res.headersAdded) {
+            console.log(`   ✅ Added: ${h}`);
+          }
+        }
       }
       break;
     }
