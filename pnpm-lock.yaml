@@ -18,7 +18,7 @@ importers:
         version: 1.32.2(zod@4.6.7)
       '@ritualdev-lab/poly':
         specifier: ^0.8.0
-        version: 0.8.0
+        version: 0.8.1
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -275,8 +275,8 @@ packages:
       '@cfworker/json-schema':
         optional: true
 
-  '@ritualdev-lab/poly@0.8.0':
-    resolution: {integrity: sha512-6QGhwP2+q3Iv06vB2FjGMZceRl9sJEEwPieKYTLcLbXpbfEj9ZNatzgBrDn35h347wqfAbLouWjR8B0BBBoFew==}
+  '@ritualdev-lab/poly@0.8.1':
+    resolution: {integrity: sha512-9B9+g+JnLhM3ksM//txS3ldDPf+7bKGxIe2AJlgonKaY9+YFUAY5avu0s2sNOzHD241PZJ5cSHLeu04D1DNMnA==}
     engines: {node: '>=20.0.0'}
     hasBin: true
 
@@ -809,7 +809,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@ritualdev-lab/poly@0.8.0': {}
+  '@ritualdev-lab/poly@0.8.1': {}
 
   '@types/node@26.6.12':
     dependencies:
